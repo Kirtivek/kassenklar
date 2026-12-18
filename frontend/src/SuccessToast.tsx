@@ -2,19 +2,26 @@
 import { useEffect } from 'react'
 
 interface SuccessToastProps {
+  title?: string
+  duration?: number
   message: string
   onClose: () => void
 }
 
-function SuccessToast({ message, onClose }: SuccessToastProps) {
+function SuccessToast({
+  title = 'Expense saved successfully!',
+  duration = 3500,
+  message,
+  onClose,
+}: SuccessToastProps) {
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
       onClose()
-    }, 3500)
+    }, duration)
 
     return () => window.clearTimeout(timer)
-  }, [onClose])
+  }, [duration, onClose])
 
   return (
     <div className="success-toast">
@@ -23,8 +30,8 @@ function SuccessToast({ message, onClose }: SuccessToastProps) {
         ✓
       </div>
 
-      <div className="toast-content">
-        <strong>Expense saved successfully!</strong>
+      <div className="toast-content" role="status">
+        <strong>{title}</strong>
         <p>{message}</p>
       </div>
 
