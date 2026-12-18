@@ -1,32 +1,30 @@
-# React + TypeScript + Vite
+# KassenKlar frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+The React and TypeScript client provides expense entry, transaction search, monthly and yearly analytics, category details and a local profile. See the [project overview and backend setup](../README.md#run-locally) before starting Vite.
 
-Currently, two official plugins are available:
+## Development
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+From this directory with Node.js 24 and npm installed, run the following commands.
 
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the Oxlint configuration
-
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `oxlint-tsgolint` and editing `.oxlintrc.json`:
-
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+```sh
+npm ci
+npm run dev -- --host 127.0.0.1
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+Open [the dashboard](http://127.0.0.1:5173/#dashboard). The [Axios client](src/api/client.ts) uses `/api` by default. The [Vite proxy](vite.config.ts) forwards development requests to FastAPI on port 8000. Only use `VITE_API_BASE_URL` for a public backend URL. Never supply secrets through Vite configuration.
+
+- [App.tsx](src/App.tsx) handles hash navigation and shares expense data between views.
+- [Settings.tsx](src/Settings.tsx) separates active profile and About views from planned preferences.
+- [useSettings.ts](src/useSettings.ts) persists the local profile. [profilePhoto.ts](src/profilePhoto.ts) validates and resizes avatars before storage.
+- [AccountSecurity.tsx](src/AccountSecurity.tsx) previews password recovery. It cannot change credentials.
+
+The browser profile is independent of backend registration. Use fictional names and expenses when capturing portfolio images.
+
+## Checks
+
+```sh
+npm run lint
+npm run build
+```
+
+Oxlint checks the source. The build runs TypeScript project checks and writes a Vite bundle to `dist/`. The frontend has no automated browser test suite yet.
