@@ -1,10 +1,17 @@
+
 import { useEffect, useState } from 'react'
-import axios from 'axios'
+import api from './api/client'
 import './App.css'
+import Settings from './Settings'
+import { useSettings } from './useSettings'
+import ProfileAvatar from './ProfileAvatar'
+import Icon from './Icon'
 import SuccessToast from './SuccessToast'
 import AddExpense from './AddExpense'
 import SpendingChart from './SpendingChart'
+import CategoryDonutChart from './CategoryDonutChart'
 import DashboardSummary from './DashboardSummary'
+import MonthlyTrendChart from './MonthlyTrendChart'
 
 interface Expense {
   id: number
@@ -23,20 +30,37 @@ interface CategorySpending {
   amount: number
 }
 
-interface MonthlySpending {
-  month: string
-  month_name: string
-  amount: number
+const pages = [
+  { id: 'dashboard', title: 'Dashboard' },
+  { id: 'transactions', title: 'Transactions' },
+  { id: 'analytics', title: 'Analytics' },
+  { id: 'categories', title: 'Categories' },
+  { id: 'settings', title: 'Settings' },
+] as const
+
+function readRoute() {
+  const [page, section] = window.location.hash.slice(1).split('/')
+  return {
+    activePage: pages.find((item) => item.id === page)?.id ?? 'dashboard',
+    section,
+  }
 }
 
 function App() {
+  const settings = useSettings()
+  const { firstName, lastName } = settings.profile
+  const displayName = `${firstName} ${lastName}`.trim() || 'My Workspace'
   const [transactions, setTransactions] = useState<Expense[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null)
-  const [monthlySpending, setMonthlySpending] = useState<MonthlySpending[]>([])
   const [showAddExpense, setShowAddExpense] = useState(false)
-  const [activePage, setActivePage] = useState('dashboard')
+  const [{ activePage, section }, setRoute] = useState(readRoute)
+  const [analyticsDate, setAnalyticsDate] = useState(new Date())
+  const [analyticsView, setAnalyticsView] = useState<'month' | 'year'>('month')
+  const [selectedAnalyticsYear, setSelectedAnalyticsYear] = useState(
+    new Date().getFullYear()
+  )
 
   // Transactions page controls
   const [transactionSearch, setTransactionSearch] = useState('')
@@ -44,13 +68,13 @@ function App() {
   const [transactionSort, setTransactionSort] = useState('newest')
 
   const transactionCategories = [
-    'Food & Drinks',
-    'Education',
-    'Health',
-    'Home & Bills',
-    'Transport',
-    'Other',
-  ]
+  'Food & Drinks',
+  'Education',
+  'Health',
+  'Home & Bills',
+  'Transport',
+  'Other',
+]
 
   const [summaryRefresh, setSummaryRefresh] = useState(0)
   const [toastMessage, setToastMessage] = useState('')
@@ -66,11 +90,97 @@ function App() {
     Other: '#d66b9b',
   }
 
+  // Categories displayed in the Analytics chart
+  const analyticsCategories = [
+  'Food & Drinks',
+  'Education',
+  'Health',
+  'Home & Bills',
+  'Transport',
+  'Other',
+]
+
+  // Calculate spending for the selected month or year
+  const monthlyCategorySpending = analyticsCategories.map((category) => {
+    const amount = transactions
+      .filter((expense) => {
+        if (!expense.created_at) return false
+
+        const expenseDate = new Date(expense.created_at)
+
+        const matchesPeriod =
+          analyticsView === 'year'
+            ? expenseDate.getFullYear() === selectedAnalyticsYear
+            : expenseDate.getMonth() === analyticsDate.getMonth() &&
+              expenseDate.getFullYear() === analyticsDate.getFullYear()
+
+        return expense.category === category && matchesPeriod
+      })
+      .reduce((total, expense) => total + Number(expense.gross_amount), 0)
+
+    return { category, amount }
+  })
+
+  // Total spending for the selected period
+  const selectedMonthTotal = monthlyCategorySpending.reduce(
+    (total, item) => total + item.amount,
+    0
+  )
+
+  // Transactions included in the selected period
+  const selectedMonthTransactions = transactions.filter((expense) => {
+    if (!expense.created_at || !analyticsCategories.includes(expense.category)) {
+      return false
+    }
+
+    const expenseDate = new Date(expense.created_at)
+
+    return analyticsView === 'year'
+      ? expenseDate.getFullYear() === selectedAnalyticsYear
+      : expenseDate.getMonth() === analyticsDate.getMonth() &&
+          expenseDate.getFullYear() === analyticsDate.getFullYear()
+  })
+
+  const selectedMonthTransactionCount = selectedMonthTransactions.length
+
+  const selectedMonthAverage =
+    selectedMonthTransactionCount > 0
+      ? selectedMonthTotal / selectedMonthTransactionCount
+      : 0
+
+  // Highest spending category
+  const topSpendingCategory = monthlyCategorySpending.reduce(
+    (highest, item) =>
+      item.amount > highest.amount ? item : highest,
+    monthlyCategorySpending[0]
+  )
+
+  // Percentage of spending in the top category
+  const topCategoryPercentage =
+    selectedMonthTotal > 0
+      ? (topSpendingCategory.amount / selectedMonthTotal) * 100
+      : 0
+
+  // Navigate between months
+  const changeAnalyticsMonth = (direction: number) => {
+    setAnalyticsDate((previousDate) => {
+      const newDate = new Date(previousDate)
+      newDate.setMonth(newDate.getMonth() + direction)
+      return newDate
+    })
+  }
+
+  // Display selected month and year
+  const analyticsMonthLabel = analyticsDate.toLocaleDateString('en-GB', {
+    month: 'long',
+    year: 'numeric',
+  })
+
   // Fetch category spending
   const fetchCategorySpending = async () => {
     try {
-      const response = await axios.get(
-        'http://127.0.0.1:8000/analytics/category-spending'
+      const response = await api.get(
+        '/analytics/category-spending'
       )
       setCategorySpending(response.data)
     } catch (error) {
@@ -78,25 +188,13 @@ function App() {
     }
   }
 
-  // Fetch monthly spending analytics
-const fetchMonthlySpending = async () => {
-  try {
-    const response = await axios.get<MonthlySpending[]>(
-      'http://127.0.0.1:8000/analytics/monthly-spending'
-    )
-
-    setMonthlySpending(response.data)
-  } catch (error) {
-    console.error('Error fetching monthly spending:', error)
-  }
-}
   // Fetch transactions
   const fetchExpenses = () => {
     setLoading(true)
     setError('')
 
-    axios
-      .get<Expense[]>('http://127.0.0.1:8000/expenses')
+    api
+      .get<Expense[]>('/expenses')
       .then((response) => {
         setTransactions(response.data)
       })
@@ -108,12 +206,23 @@ const fetchMonthlySpending = async () => {
       })
   }
 
- // Load data when the app opens
-useEffect(() => {
-  fetchExpenses()
-  fetchCategorySpending()
-  fetchMonthlySpending()
-}, [])
+  // Load data when the app opens
+  useEffect(() => {
+    fetchExpenses()
+    fetchCategorySpending()
+  }, [])
+
+  // Native hash links create history entries for both pages and Settings sections.
+  useEffect(() => {
+    const handleNavigation = () => {
+      setRoute(readRoute())
+      setSelectedCategory(null)
+      setShowAddExpense(false)
+    }
+
+    window.addEventListener('hashchange', handleNavigation)
+    return () => window.removeEventListener('hashchange', handleNavigation)
+  }, [])
 
   // Format Euro amounts
   const formatEuro = (amount: string) => {
@@ -227,19 +336,7 @@ useEffect(() => {
     0
   )
 
-  // Analytics calculations
-    const analyticsTotal = monthlySpending.reduce(
-      (total, month) => total + month.amount,
-      0
-    )
-
-    const averageMonthlySpending = analyticsTotal / 12
-
-    const highestSpendingCategory =
-      [...categorySpending].sort(
-        (a, b) => b.amount - a.amount
-      )[0]
-    // Reusable expense modal
+  // Reusable expense modal
   const expenseModal = showAddExpense && (
     <div
       className="modal-overlay"
@@ -273,66 +370,44 @@ useEffect(() => {
     </div>
   )
 
-  // Reusable sidebar
+
+
+  // Reusable horizontal navigation
   const sidebar = (
-    <aside className="sidebar">
+    <header className="app-navigation">
       <div className="brand">
         <div className="brand-icon">K</div>
         <div>
           <h2>KassenKlar</h2>
-          <p>Expenses · VAT · Clarity</p>
+          <p>Expenses · Insights · Clarity</p>
         </div>
       </div>
 
-      <p className="nav-label">WORKSPACE</p>
-
-      <nav className="navigation">
-        <a
-          className={`nav-link ${
-            activePage === 'dashboard' && !selectedCategory ? 'active' : ''
-          }`}
-          onClick={() => {
-            setActivePage('dashboard')
-            setSelectedCategory(null)
-          }}
-        >
-          ▦ Dashboard
-        </a>
-
-        <a
-          className={`nav-link ${
-            activePage === 'transactions' ? 'active' : ''
-          }`}
-          onClick={() => {
-            setActivePage('transactions')
-            setSelectedCategory(null)
-          }}
-        >
-          ▤ Transactions
-        </a>
-
-        <a
-          className={`nav-link ${activePage === 'analytics' ? 'active' : ''}`}
-          onClick={() => {
-            setActivePage('analytics')
-            setSelectedCategory(null)
-          }}
-        >
-  ▥ Analytics
-</a>
-        <a className="nav-link">◇ Categories</a>
-        <a className="nav-link">⚙ Settings</a>
+      <nav className="navigation" aria-label="Main">
+        {pages.map(({ id, title }) => (
+          <a
+            key={id}
+            className={activePage === id ? 'nav-link active' : 'nav-link'}
+            href={`#${id}`}
+            aria-current={activePage === id ? 'page' : undefined}
+            onClick={() => setSelectedCategory(null)}
+          >
+            <Icon name={id} size={16} />
+            <span>{title}</span>
+          </a>
+        ))}
       </nav>
 
-      <div className="sidebar-footer">
-        <div className="profile-avatar">K</div>
+      <div className="sidebar-footer" title={displayName}>
+        <ProfileAvatar profile={settings.profile} />
         <div>
-          <strong>My Workspace</strong>
-          <p>Personal Account</p>
+          <strong>{displayName}</strong>
+          <p>Personal expenses</p>
         </div>
       </div>
-    </aside>
+    </header>
   )
+
 
   // Reusable transaction table
   const transactionTable = (items: Expense[]) => (
@@ -443,14 +518,54 @@ useEffect(() => {
     },
   }
 
-  // Fixed: handle null selectedCategory safely
+  // Handle null selectedCategory safely
   const currentTheme =
-  categoryThemes[selectedCategory ?? 'Other'] ?? categoryThemes.Other
+    categoryThemes[selectedCategory ?? 'Other'] ?? categoryThemes.Other
 
   const categoryAverage =
     selectedTransactions.length > 0
       ? categoryTotal / selectedTransactions.length
       : 0
+
+  // Calculate spending totals for the Categories overview
+      const categoryOverview = transactionCategories.map((category) => {
+        const categoryTransactions = transactions.filter(
+          (transaction) => transaction.category === category
+        )
+
+        const amount = categoryTransactions.reduce(
+          (total, transaction) =>
+            total + Number(transaction.gross_amount),
+          0
+        )
+
+        return {
+          category,
+          amount,
+          count: categoryTransactions.length,
+          ...categoryThemes[category],
+        }
+      })
+
+      const overallCategoryTotal = categoryOverview.reduce(
+        (total, category) => total + category.amount,
+        0
+      )
+
+      const topCategory = categoryOverview.reduce(
+      (top, current) =>
+        current.amount > top.amount ? current : top,
+      categoryOverview[0]
+      )
+
+  if (activePage === 'settings') {
+    return (
+      <div className="app-shell">
+        {sidebar}
+        <Settings section={section} settings={settings} />
+      </div>
+    )
+  }
 
   // Selected category page
   if (selectedCategory) {
@@ -468,15 +583,16 @@ useEffect(() => {
               </p>
             </div>
 
-            <button
+             <button
               className="add-button"
               onClick={() => setSelectedCategory(null)}
             >
-              ← Back to Dashboard
+              {activePage === 'categories'
+                ? '← Back to Categories'
+                : '← Back to Dashboard'}
             </button>
           </header>
 
-          {/* Colourful category banner */}
           <section className={`category-hero ${currentTheme.className}`}>
             <div className="category-hero-content">
               <span className="category-hero-icon">
@@ -499,7 +615,6 @@ useEffect(() => {
             </div>
           </section>
 
-                  {/* Category summary cards */}
           <section className="category-stats-grid">
             <div className="category-stat-card category-total-card">
               <div className="category-stat-icon">💰</div>
@@ -520,7 +635,6 @@ useEffect(() => {
             </div>
           </section>
 
-          {/* Category transaction history */}
           <section className="panel transactions-panel category-history-panel">
             <div className="panel-header">
               <div>
@@ -542,100 +656,478 @@ useEffect(() => {
     )
   }
 
-  // Analytics page
-if (activePage === 'analytics') {
-  return (
-    <div className="app-shell">
-      {sidebar}
+    // Categories overview page
+  if (activePage === 'categories') {
+    return (
+      <div className="app-shell">
+        {sidebar}
 
-      <main className="main-content">
-        <header className="topbar">
+        <main className="main-content categories-page">
+          <header className="topbar">
+            <div>
+              <p className="eyebrow">YOUR SPENDING OVERVIEW</p>
+              <h1>Categories</h1>
+              <p className="subtitle">
+                Explore where your money goes, one category at a time.
+              </p>
+            </div>
+          </header>
+
+          <section className="categories-summary">
           <div>
-            <p className="eyebrow">FINANCIAL INSIGHTS</p>
-            <h1>Analytics</h1>
-            <p className="subtitle">
-              Understand your spending and financial habits.
-            </p>
-          </div>
-        </header>
-
-        <section className="analytics-summary-grid">
-          <div className="analytics-summary-card">
-            <p>Total Spending</p>
-            <h2>€{analyticsTotal.toFixed(2)}</h2>
-            <span>Current year</span>
+            <span>Categories</span>
+            <h2>{transactionCategories.length}</h2>
           </div>
 
-          <div className="analytics-summary-card">
-            <p>Average Monthly Spending</p>
-            <h2>€{averageMonthlySpending.toFixed(2)}</h2>
-            <span>Monthly average</span>
+          <div>
+            <span>Total Spending</span>
+            <h2>€{overallCategoryTotal.toFixed(2)}</h2>
           </div>
 
-          <div className="analytics-summary-card">
-            <p>Highest Spending Category</p>
-            <h2>
-              {highestSpendingCategory
-                ? highestSpendingCategory.category
-                : 'No data yet'}
-            </h2>
-            <span>
-              {highestSpendingCategory
-                ? `€${highestSpendingCategory.amount.toFixed(2)} spent`
-                : 'Add expenses to see insights'}
-            </span>
+          <div>
+            <span>Transactions</span>
+            <h2>{transactions.length}</h2>
+          </div>
+
+          <div>
+            <span>Top Category</span>
+            <h2>{topCategory.category}</h2>
           </div>
         </section>
 
-        <section className="panel spending-panel">
-          <div className="panel-header">
-            <div>
-              <h2>Monthly Spending Trend</h2>
-              <p>Your spending throughout the year</p>
-            </div>
-            <span className="period-label">This year</span>
-          </div>
+          {/* Spending chart and category insights */}
+          <section className="categories-analysis-grid">
 
-          <SpendingChart />
-        </section>
-
-        <section className="panel category-panel">
-          <div className="panel-header">
-            <div>
-              <h2>Category Spending Breakdown</h2>
-              <p>Compare your expenses by category</p>
-            </div>
-          </div>
-
-          <div className="category-list">
-            {categorySpending.map((item) => (
-              <div
-                className="category-clickable"
-                key={item.category}
-                onClick={() => setSelectedCategory(item.category)}
-              >
-                <span
-                  style={{
-                    color:
-                      categoryColorMap[item.category] ?? '#9ca3af',
-                  }}
-                >
-                  ● {item.category}
-                </span>
-
-                <strong>€{item.amount.toFixed(2)}</strong>
+            <div className="panel analytics-category-panel">
+              <div className="panel-header">
+                <div>
+                  <h2>Spending by Category</h2>
+                  <p>See how your total expenses are distributed.</p>
+                </div>
               </div>
-            ))}
 
-            {categorySpending.length === 0 && (
-              <p>No category expenses yet.</p>
-            )}
-          </div>
-        </section>
-      </main>
-    </div>
-  )
-}
+              <div className="analytics-donut-layout">
+                <CategoryDonutChart
+                  data={categoryOverview.map((item) => ({
+                    category: item.category,
+                    amount: item.amount,
+                  }))}
+                  total={overallCategoryTotal}
+                />
+
+                <div className="analytics-donut-legend">
+                  {categoryOverview.map((item) => {
+                    const percentage =
+                      overallCategoryTotal > 0
+                        ? (item.amount / overallCategoryTotal) * 100
+                        : 0
+
+                    return (
+                      <div
+                        className="analytics-donut-item"
+                        key={item.category}
+                      >
+                        <div className="analytics-donut-item-info">
+                          <span
+                            className="analytics-donut-dot"
+                            style={{
+                              backgroundColor: categoryColorMap[item.category],
+                            }}
+                          />
+
+                          <div>
+                            <strong>{item.category}</strong>
+                            <span>€{item.amount.toFixed(2)}</span>
+                          </div>
+                        </div>
+
+                        <div className="analytics-donut-progress-track">
+                          <div
+                            className="analytics-donut-progress"
+                            style={{
+                              width: `${percentage}%`,
+                              backgroundColor: categoryColorMap[item.category],
+                            }}
+                          />
+                        </div>
+
+                        <span className="analytics-donut-percentage">
+                          {percentage.toFixed(1)}%
+                        </span>
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
+
+              <div className="analytics-chart-total">
+                <span>Total spending</span>
+                <strong>€{overallCategoryTotal.toFixed(2)}</strong>
+              </div>
+            </div>
+
+            <div className="panel category-insights-panel">
+              <div className="panel-header">
+                <div>
+                  <h2>Category Insights</h2>
+                  <p>A quick look at your spending habits.</p>
+                </div>
+              </div>
+
+              <div className="category-insight-item">
+                <span>🍽️</span>
+                <p>
+                  <strong>{topCategory.category}</strong> is your largest spending category.
+                </p>
+              </div>
+
+              <div className="category-insight-item">
+                <span>📊</span>
+                <p>
+                  You have recorded <strong>{transactions.length}</strong> transactions
+                  across four categories.
+                </p>
+              </div>
+
+              <div className="category-insight-item">
+                <span>💶</span>
+                <p>
+                  Your average expense is{' '}
+                  <strong>
+                    €{transactions.length > 0
+                      ? (overallCategoryTotal / transactions.length).toFixed(2)
+                      : '0.00'}
+                  </strong>.
+                </p>
+              </div>
+            </div>
+
+          </section>
+
+          {/* All Categories */}
+          <section className="all-categories-section">
+            <div className="all-categories-header">
+              <h2>All Categories</h2>
+            </div>
+
+            <div className="category-compact-grid">
+              {categoryOverview.map((item) => {
+                const percentage =
+                  overallCategoryTotal > 0
+                    ? (item.amount / overallCategoryTotal) * 100
+                    : 0
+
+                return (
+                  <button
+                    key={item.category}
+                    className={`category-compact-card ${item.className}`}
+                    onClick={() => setSelectedCategory(item.category)}
+                  >
+                    <span className="compact-category-icon">
+                      {item.icon}
+                    </span>
+
+                    <div className="compact-category-info">
+                      <strong>{item.category}</strong>
+                      <h3>€{item.amount.toFixed(2)}</h3>
+                      <span>{percentage.toFixed(1)}% of total</span>
+                    </div>
+
+                    <span className="compact-category-arrow">›</span>
+
+                    <span className="compact-transaction-count">
+                      ↔ {item.count} transactions
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+          </section>
+        </main>
+      </div>
+    )
+  }
+
+  // Analytics page
+  if (activePage === 'analytics') {
+    return (
+      <div className="app-shell">
+        {sidebar}
+
+        <main className="main-content">
+          <header className="topbar">
+            <div>
+              <p className="eyebrow">FINANCIAL INSIGHTS</p>
+              <h1>Analytics</h1>
+              <p className="subtitle">
+                Understand your spending and financial habits.
+              </p>
+            </div>
+            <header className="topbar">
+
+            <div className="analytics-view-toggle">
+              <button
+                className={analyticsView === 'month' ? 'active' : ''}
+                onClick={() => setAnalyticsView('month')}
+              >
+                Month
+              </button>
+
+              <button
+                className={analyticsView === 'year' ? 'active' : ''}
+                onClick={() => setAnalyticsView('year')}
+              >
+                Year
+              </button>
+            </div>
+          </header>
+          </header>
+
+
+
+
+
+          {/* Overview cards */}
+          <section className="analytics-overview-grid">
+            <div className="analytics-overview-card">
+              <div className="analytics-overview-icon teal-icon">
+                <span>€</span>
+              </div>
+              <div>
+                <p>{analyticsView === 'year' ? 'Yearly Spending' : 'Monthly Spending'}</p>
+                <h2>€{selectedMonthTotal.toFixed(2)}</h2>
+                <span>
+                  {analyticsView === 'year'
+                    ? `Total expenses in ${selectedAnalyticsYear}`
+                    : 'Total expenses this month'}
+                </span>
+              </div>
+            </div>
+
+            <div className="analytics-overview-card">
+              <div className="analytics-overview-icon purple-icon">
+                <span>▤</span>
+              </div>
+              <div>
+                <p>Transactions</p>
+                <h2>{selectedMonthTransactionCount}</h2>
+                <span>
+                  {analyticsView === 'year'
+                    ? 'Expenses recorded this year'
+                    : 'Expenses recorded this month'}
+                </span>
+              </div>
+            </div>
+          </section>
+
+          {/* Spending by category */}
+          <section className="panel analytics-category-panel">
+            <div className="panel-header analytics-chart-header">
+              <div>
+                <h2>Spending by Category</h2>
+                <p>
+                  {analyticsView === 'year'
+                    ? 'Compare your expenses for the selected year'
+                    : 'Compare your expenses for the selected month'}
+                </p>
+              </div>
+
+              {analyticsView === 'month' ? (
+                <div className="analytics-month-navigation">
+                  <button
+                    className="month-nav-button"
+                    onClick={() => changeAnalyticsMonth(-1)}
+                    aria-label="Previous month"
+                  >
+                    ‹
+                  </button>
+
+                  <span>{analyticsMonthLabel}</span>
+
+                  <button
+                    className="month-nav-button"
+                    onClick={() => changeAnalyticsMonth(1)}
+                    aria-label="Next month"
+                  >
+                    ›
+                  </button>
+                </div>
+              ) : (
+                <div className="analytics-month-navigation">
+                  <button
+                    className="month-nav-button"
+                    onClick={() => setSelectedAnalyticsYear((year) => year - 1)}
+                    aria-label="Previous year"
+                  >
+                    ‹
+                  </button>
+
+                  <span>{selectedAnalyticsYear}</span>
+
+                  <button
+                    className="month-nav-button"
+                    onClick={() => setSelectedAnalyticsYear((year) => year + 1)}
+                    aria-label="Next year"
+                  >
+                    ›
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <div className="analytics-donut-layout">
+              <CategoryDonutChart
+                data={monthlyCategorySpending}
+                total={selectedMonthTotal}
+              />
+
+              <div className="analytics-donut-legend">
+                {monthlyCategorySpending.map((item) => {
+                  const percentage =
+                    selectedMonthTotal > 0
+                      ? (item.amount / selectedMonthTotal) * 100
+                      : 0
+
+                  return (
+                    <div
+                      className="analytics-donut-item"
+                      key={item.category}
+                    >
+                      <div className="analytics-donut-item-info">
+                        <span
+                          className="analytics-donut-dot"
+                          style={{
+                            backgroundColor: categoryColorMap[item.category],
+                          }}
+                        />
+
+                        <div>
+                          <strong>{item.category}</strong>
+                          <span>€{item.amount.toFixed(2)}</span>
+                        </div>
+                      </div>
+
+                      <div className="analytics-donut-progress-track">
+                        <div
+                          className="analytics-donut-progress"
+                          style={{
+                            width: `${percentage}%`,
+                            backgroundColor: categoryColorMap[item.category],
+                          }}
+                        />
+                      </div>
+
+                      <span className="analytics-donut-percentage">
+                        {percentage.toFixed(1)}%
+                      </span>
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+
+            <div className="analytics-chart-total">
+              <span>Total spending</span>
+              <strong>€{selectedMonthTotal.toFixed(2)}</strong>
+            </div>
+          </section>
+
+          {/* Monthly / Yearly Insights */}
+          <section className="analytics-insights-section">
+            <div className="analytics-section-heading">
+              <div>
+                <h2>
+                  {analyticsView === 'year' ? 'Yearly Insights' : 'Monthly Insights'}
+                </h2>
+                <p>Understand your spending habits</p>
+              </div>
+              <span className="analytics-auto-badge">Auto-calculated</span>
+            </div>
+
+            <div className="analytics-top-category">
+              <div className="analytics-top-category-heading">
+                <span className="analytics-trophy">🏆</span>
+                <h3>Your biggest spending category</h3>
+              </div>
+
+              <h2>
+                {selectedMonthTotal > 0
+                  ? topSpendingCategory.category
+                  : 'No spending yet'}
+              </h2>
+
+              <div className="analytics-top-category-info">
+                <span>Share of spending</span>
+                <strong>{topCategoryPercentage.toFixed(1)}%</strong>
+              </div>
+
+              <div className="analytics-top-category-track">
+                <div
+                  className="analytics-top-category-progress"
+                  style={{
+                    width: `${topCategoryPercentage}%`,
+                  }}
+                />
+              </div>
+            </div>
+
+            <div className="analytics-insights-grid">
+              <div className="analytics-insight-card average-insight-card">
+                <div className="analytics-insight-icon purple-icon">
+                  <span>▦</span>
+                </div>
+                <p>Average per transaction</p>
+                <h3>€{selectedMonthAverage.toFixed(2)}</h3>
+              </div>
+
+              <div className="analytics-insight-card transaction-insight-card">
+                <div className="analytics-insight-icon orange-icon">
+                  <span>▦</span>
+                </div>
+                <p>Transactions {analyticsView === 'year' ? 'this year' : 'this month'}</p>
+                <h3>{selectedMonthTransactionCount}</h3>
+              </div>
+            </div>
+
+            <div className="analytics-observation-card">
+              <div className="analytics-observation-heading">
+                <span>💡</span>
+                <h3>Spending observation</h3>
+              </div>
+
+              <p>
+                {selectedMonthTotal > 0
+                  ? `${topSpendingCategory.category} accounts for the largest share of your spending ${analyticsView === 'year' ? 'this year' : 'this month'}.`
+                  : 'Add expenses to discover your spending habits.'}
+              </p>
+            </div>
+          </section>
+
+          {/* Monthly Spending Trend */}
+          <section className="panel monthly-trend-panel">
+            <div className="panel-header">
+              <div>
+                <h2>
+                  {analyticsView === 'year'
+                    ? 'Monthly Spending Trend'
+                    : 'Monthly Spending Trend'}
+                </h2>
+                <p>
+                  {analyticsView === 'year'
+                    ? `Your spending across all 12 months of ${selectedAnalyticsYear}`
+                    : 'Your total spending over the last 6 months'}
+                </p>
+              </div>
+            </div>
+            <MonthlyTrendChart
+              year={selectedAnalyticsYear}
+              view={analyticsView}
+            />
+          </section>
+        </main>
+      </div>
+    )
+  }
 
   // Complete Transactions page
   if (activePage === 'transactions') {
@@ -696,9 +1188,7 @@ if (activePage === 'analytics') {
                 <div className="summary-icon peach-icon">↗</div>
                 <div>
                   <p>Average per Transaction</p>
-                  <h2>
-                    {formatEuro(String(averageTransactionAmount))}
-                  </h2>
+                  <h2>{formatEuro(String(averageTransactionAmount))}</h2>
                 </div>
               </div>
             </div>
@@ -793,7 +1283,8 @@ if (activePage === 'analytics') {
       </div>
     )
   }
-    // Main Dashboard
+
+  // Main Dashboard
   return (
     <div className="app-shell">
       {/* Success notification */}
@@ -837,7 +1328,7 @@ if (activePage === 'analytics') {
         {/* Add Expense modal */}
         {expenseModal}
 
-        {/* Analytics */}
+        {/* Dashboard analytics */}
         <section className="analytics-grid">
           {/* Monthly spending */}
           <div className="panel spending-panel">
@@ -912,12 +1403,9 @@ if (activePage === 'analytics') {
               <p>Your latest recorded expenses</p>
             </div>
 
-            <button
-              className="view-all-button"
-              onClick={() => setActivePage('transactions')}
-            >
-              <u>View all →</u>
-            </button>
+              <a className="view-all-button" href="#transactions">
+                View all →
+              </a>
           </div>
 
           {transactionTable(transactions.slice(0, 5))}
