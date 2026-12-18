@@ -1,29 +1,140 @@
-
 # Python virtual environment
 .venv/
 venv/
 env/
 
-# Python cache
+# Python caches and test output
 __pycache__/
 *.py[cod]
 .pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.tox/
+.nox/
+.coverage
+.coverage.*
+coverage/
+htmlcov/
+test-results/
+playwright-report/
+pytest-of-*/
+*.tsbuildinfo
 
 # Environment variables and secrets
 .env
 .env.*
-!.env.example
+*.env
+*.env.*
+.envrc
+.npmrc
+.pypirc
+.netrc
+.secrets/
+secrets/
+secrets.json
+secrets.yaml
+secrets.yml
+secrets.toml
+*.secret
+credentials
+credentials.json
+credentials.yaml
+credentials.yml
+credentials.toml
+*.credentials.json
+api_keys.*
+api-keys.*
+client_secret*.json
+service-account*.json
+service_account*.json
+smtp.json
+smtp.yml
+smtp.yaml
+smtp.ini
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa
+id_ed25519
+!/.env.example
 
-# SQLite database
+# SQLite ledgers, temporary databases, sidecars and backup copies
 *.db
+*.db-*
+*.db.*
 *.sqlite
+*.sqlite-*
+*.sqlite.*
 *.sqlite3
+*.sqlite3-*
+*.sqlite3.*
+*.db3
+*.db3-*
+*.db3.*
+*.bak
+*.backup
+*.dump
+dump*.sql
+*backup*.sql
+kassenklar*.sql
+*.sql.bz2
+*.sql.gz
+*.sql.zip
+*.sql.xz
+*backup*.zip
+*backup*.tar*
+backup/
+backups/
+database_backups/
+database_exports/
+test_databases/
+test-databases/
+exports/
+*.csv
+*.ofx
+*.qif
+
+# Local financial screenshots and profile uploads. Review synthetic assets in docs/images/.
+screenshots/
+Screenshots/
+Screen Shot*.png
+Screenshot*.png
+private/
+uploads/
+avatars/
+photos/
+profile_pictures/
+profile-pictures/
+profile_photos/
+profile-photos/
+profile_photos.*
+profile_photo.*
+profile-photo.*
+avatar.jpg
+avatar.jpeg
+avatar.png
+avatar.webp
+
+# Local test runs, mail capture and logs
+tmp/
+temp/
+.tmp/
+*.tmp
+*.temp
+*.eml
+*.mbox
+*.log
+logs/
 
 # Frontend dependencies
-frontend/node_modules/
+node_modules/
 
 # Build output
-frontend/dist/
+dist/
+dist-ssr/
+build/
+.vite/
 
 # Local IDE settings
 .idea/
