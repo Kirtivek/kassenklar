@@ -1,11 +1,21 @@
 
+from alembic import command
+from alembic.config import Config
 from sqlalchemy import inspect, text
 
-from app.database import engine, Base
-from app import models
+from app.core.config import PROJECT_ROOT
+from app.database import engine
 
-# Create tables that do not exist yet
-Base.metadata.create_all(bind=engine)
+# Never run create_all against a legacy ledger. It would create unversioned
+# account tables without adding the expense foreign key.
+if not inspect(engine).has_table("expenses"):
+    config = Config(str(PROJECT_ROOT / "alembic.ini"))
+    if engine.url.database == ":memory:":
+        with engine.connect() as connection:
+            config.attributes["connection"] = connection
+            command.upgrade(config, "head")
+    else:
+        command.upgrade(config, "head")
 
 # Get the existing column names
 inspector = inspect(engine)
