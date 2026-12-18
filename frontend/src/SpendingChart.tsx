@@ -1,6 +1,6 @@
 
 import { useEffect, useState } from 'react'
-import axios from 'axios'
+import api from './api/client'
 
 import {
   AreaChart,
@@ -38,8 +38,8 @@ function SpendingChart() {
         setLoading(true)
         setError('')
 
-        const response = await axios.get<MonthlySpending[]>(
-          'http://127.0.0.1:8000/analytics/monthly-spending'
+        const response = await api.get<MonthlySpending[]>(
+          '/analytics/monthly-spending'
         )
 
         setSpendingData(response.data)

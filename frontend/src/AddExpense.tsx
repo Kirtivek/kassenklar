@@ -1,6 +1,6 @@
 
 import { useState } from 'react'
-import axios from 'axios'
+import api from './api/client'
 
 interface AddExpenseProps {
   onExpenseAdded: () => void
@@ -52,8 +52,8 @@ function AddExpense({ onExpenseAdded }: AddExpenseProps) {
 
     try {
 
-      await axios.post(
-        'http://127.0.0.1:8000/expenses',
+      await api.post(
+        '/expenses',
         {
           description: description.trim(),
           category: category,

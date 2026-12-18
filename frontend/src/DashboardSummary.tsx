@@ -1,6 +1,6 @@
 
 import { useEffect, useState } from 'react'
-import axios from 'axios'
+import api from './api/client'
 
 interface DashboardSummaryData {
   total_expenses: number
@@ -14,9 +14,9 @@ function DashboardSummary() {
   const [error, setError] = useState('')
 
   useEffect(() => {
-    axios
+    api
       .get<DashboardSummaryData>(
-        'http://127.0.0.1:8000/analytics/summary'
+        '/analytics/summary'
       )
       .then((response) => {
         setSummary(response.data)
