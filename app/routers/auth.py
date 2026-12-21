@@ -1,7 +1,5 @@
 """Public registration endpoints. No session or login is created here."""
 
-from pathlib import Path
-
 from fastapi import APIRouter, BackgroundTasks, Depends, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -9,13 +7,16 @@ from fastapi.routing import APIRoute
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.core.config import PROJECT_ROOT, settings
+from app.core.config import settings
 from app.database import get_db
 from app.registration_schemas import (
     Accepted, CompleteRegistration, EmailVerified, Register, RegistrationReference, Result, VerifyEmail,
 )
 from app.services.email import deliver
-from app.services.registration import AUTHORIZATION_LIFETIME, RegistrationService, RequestLimited
+from app.services.passwords import length_message
+from app.services.rate_limits import RequestLimited
+from app.services.registration import AUTHORIZATION_LIFETIME, RegistrationService
+from app.services.security import Unavailable, require_isolated_database
 
 ACCEPTED = "If eligible, a verification code will be sent. Wait 60 seconds before requesting another."
 UNAVAILABLE = "Registration is temporarily unavailable."
@@ -34,20 +35,22 @@ class RegistrationRoute(APIRoute):
                     "email": "Enter a valid email address.",
                     "first_name": "Enter a first name of up to 80 characters.",
                     "last_name": "Enter a last name of up to 80 characters.",
-                    "password": "Use 15–128 characters and avoid a single repeated character.",
+                    "password": length_message(),
                     "confirm_password": "Enter the same password twice.",
                     "otp": "Enter the six-digit verification code.",
                 }
                 error = exc.errors()[0]
                 field = error["loc"][-1]
-                if error["type"] == "extra_forbidden":
+                if error["type"] == "predictable_password":
+                    message = "This password is too common or predictable. Choose a more unique passphrase."
+                elif error["type"] == "extra_forbidden":
                     message = "Unexpected request field."
                 else:
                     message = messages.get(field, "Invalid registration or verification details.")
                 response = JSONResponse({"message": message}, 422)
             except RequestLimited:
                 response = JSONResponse({"message": "Too many requests. Try again later."}, 429)
-            except (SQLAlchemyError, RegistrationUnavailable):
+            except (SQLAlchemyError, Unavailable):
                 response = JSONResponse({"message": UNAVAILABLE}, 503)
             response.headers["Cache-Control"] = "no-store"
             return response
@@ -55,24 +58,12 @@ class RegistrationRoute(APIRoute):
         return safe_handler
 
 
-class RegistrationUnavailable(Exception):
-    pass
-
-
 def service(request: Request, db: Session = Depends(get_db)) -> RegistrationService:
     if not settings.otp_hmac_secret or (
         settings.app_env == "production" and settings.email_provider != "smtp"
     ):
-        raise RegistrationUnavailable
-    # Refuse the unmigrated original before even opening a connection.
-    database = db.get_bind().engine.url.database
-    if database != ":memory:":
-        original = PROJECT_ROOT / "kassenklar.db"
-        path = Path(database)
-        if path.resolve() == original.resolve() or (
-            path.exists() and original.exists() and path.samefile(original)
-        ):
-            raise RegistrationUnavailable
+        raise Unavailable
+    require_isolated_database(db)
     key = bytes.fromhex(settings.otp_hmac_secret.get_secret_value())
     return RegistrationService(db, key, request.client.host if request.client else "unknown")
 

@@ -1,10 +1,12 @@
 """Public registration request contracts. Never echo credentials in validation errors."""
 
-import unicodedata
 from uuid import UUID
 
 from email_validator import EmailNotValidError, validate_email
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationInfo, field_validator
+from pydantic_core import PydanticCustomError
+
+from app.services.passwords import PredictablePassword, normalize, validate_new_password
 
 
 class EmailRequest(BaseModel):
@@ -73,16 +75,16 @@ class CompleteRegistration(RegistrationReference):
     @field_validator("password")
     @classmethod
     def validate_password(cls, value: SecretStr) -> SecretStr:
-        password = unicodedata.normalize("NFC", value.get_secret_value())
-        if not 15 <= len(password) <= 128 or not password.strip() or len(set(password)) == 1:
-            raise ValueError("Invalid password")
-        return SecretStr(password)
+        try:
+            return SecretStr(validate_new_password(value.get_secret_value()))
+        except PredictablePassword:
+            raise PydanticCustomError("predictable_password", "Choose a more unique passphrase") from None
 
     @field_validator("confirm_password")
     @classmethod
     def confirm(cls, value: SecretStr, info: ValidationInfo) -> SecretStr:
         password = info.data.get("password")
-        if password and unicodedata.normalize("NFC", value.get_secret_value()) != password.get_secret_value():
+        if password and normalize(value.get_secret_value()) != password.get_secret_value():
             raise ValueError("Passwords must match")
         return value
 
