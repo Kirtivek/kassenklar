@@ -17,7 +17,9 @@ def isolate_database():
     guard.setenv("DATABASE_URL", "sqlite:///:memory:")
     guard.setenv("FRONTEND_ORIGIN", "http://localhost:5173")
     guard.setenv("EMAIL_PROVIDER", "memory")
-    guard.setenv("OTP_HMAC_SECRET", secrets.token_hex(32))
+    guard.setenv("AUTH_ORIGIN", "http://127.0.0.1:8001")
+    for purpose in ("OTP", "SESSION", "CSRF"):
+        guard.setenv(f"{purpose}_HMAC_SECRET", secrets.token_hex(32))
     for key in ("SMTP_HOST", "SMTP_PORT", "SMTP_TLS", "SMTP_USERNAME", "SMTP_PASSWORD", "EMAIL_FROM"):
         guard.delenv(key, raising=False)
 

@@ -51,6 +51,12 @@ async def test_existing_api_contract(client):
     assert {path: set(methods) for path, methods in paths.items()} == {
         "/": {"get"},
         "/health": {"get"},
+        "/auth/me": {"get"},
+        "/auth/reauthenticate": {"post"},
+        "/auth/logout": {"post"},
+        "/auth/logout-all": {"post"},
+        "/auth/login": {"post"},
+        "/auth/csrf": {"get"},
         "/auth/register": {"post"},
         "/auth/complete-registration": {"post"},
         "/auth/verify-email": {"post"},

@@ -56,3 +56,39 @@ def migration():
             yield config, connection
     finally:
         engine.dispose()
+
+
+@pytest.fixture
+async def browser(application):
+    origin = settings.auth_origin
+    transport = httpx.ASGITransport(app=application)
+    async with httpx.AsyncClient(transport=transport, base_url=origin, headers={"Origin": origin}) as client:
+        yield client
+
+
+@pytest.fixture
+def customer(sessions):
+    import secrets
+    from app.models import User, UserProfile, utc_now
+    from app.services.passwords import hash_password
+
+    def create(email="alex@example.org", status="active", password=None):
+        password = password or secrets.token_urlsafe(24)
+        with sessions.begin() as db:
+            user = User(email=email, email_normalized=email.lower(), status=status,
+                        profile=UserProfile(first_name="Alex", last_name="Taylor"))
+            if status != "pending":
+                user.email_verified_at = user.password_changed_at = utc_now()
+                user.password_hash = hash_password(password)
+            db.add(user)
+        return dict(email=email, password=password)
+    return create
+
+
+@pytest.fixture
+def csrf():
+    async def get(client):
+        result = await client.get("/auth/csrf")
+        assert result.status_code == 200
+        return {"X-CSRF-Token": result.json()["csrf_token"]}
+    return get

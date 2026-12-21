@@ -236,7 +236,7 @@ async def test_hash_only_with_valid_authorization_and_recheck_after_hash(
     client, form, inbox, clock, sessions, monkeypatch
 ):
     hasher = Mock()
-    monkeypatch.setattr(registration, "_hasher", hasher)
+    monkeypatch.setattr("app.services.passwords._hasher", hasher)
     ref = await start(client, form)
     token = await authorize(client, ref, inbox)
     assert (await client.post(COMPLETE, json=credentials(ref, secrets.token_urlsafe(32)))).status_code == 400
@@ -254,7 +254,7 @@ async def test_hash_only_with_valid_authorization_and_recheck_after_hash(
 
 
 @pytest.mark.parametrize("changes", [
-    {"password": "short"}, {"password": " " * 15}, {"password": "a" * 20},
+    {"password": "1234567890" * 2}, {"password": "short"}, {"password": " " * 15}, {"password": "a" * 20},
     {"password": "a1" * 65}, {"confirm_password": secrets.token_urlsafe(24)},
     {"registration_token": "invalid"}, {"registration_token": None},
 ])
@@ -445,3 +445,54 @@ async def test_registration_token_digest_binds_proof_to_attempt_and_user(client,
         for changes in [{"email": "other@example.org"}, {"registration_id": str(uuid4())}]:
             other = RegistrationReference(**(ref | changes))
             assert service._authorization_digest(other, pending.user_id, token) != digest
+
+
+async def test_verification_first_through_logout(browser, csrf, sessions, form, inbox):
+    ref = await start(browser, form)
+    grant = await authorize(browser, ref, inbox)
+    data = credentials(ref, grant)
+    login = dict(email=form["email"].lower(), password=data["password"])
+    proof = await csrf(browser)
+    # A verified email alone cannot start a session.
+    assert (await browser.post("/auth/login", headers=proof, json=login)).status_code == 401
+    assert (await browser.post(COMPLETE, json=data)).status_code == 200
+    assert (await browser.get("/auth/me")).status_code == 401
+    assert (await browser.post("/auth/login", headers=proof, json=login)).status_code == 200
+    me = (await browser.get("/auth/me")).json()
+    assert me["email"] == "Sam@example.org" and me["first_name"] == "Sam" and me["email_verified"]
+    assert (await browser.post("/auth/logout", headers=await csrf(browser))).status_code == 204
+    assert (await browser.get("/auth/me")).status_code == 401
+    with sessions() as db:
+        assert db.query(Session).one().revoked_at is not None
+        assert not db.query(PendingRegistration).count()
+
+
+@pytest.mark.parametrize("environment, minimum", [("development", 8), ("production", 15)])
+async def test_environment_password_policy_at_completion(
+    client, form, inbox, sessions, monkeypatch, caplog, environment, minimum
+):
+    from app.services import passwords
+
+    # Only switch the policy. Keep the database, mailer and entire HTTP fixture in test mode.
+    monkeypatch.setattr(passwords, "settings", passwords.settings.model_copy(update={"app_env": environment}))
+    reference = await start(client, form)
+    grant = await authorize(client, reference, inbox)
+    candidate = "918204756381059"
+    for rejected, expected in (
+        (candidate[:minimum - 1], f"Use {minimum}–128 characters."),
+        ("123456789" + "0" * 8, "too common or predictable"),
+    ):
+        result = await client.post(COMPLETE, json=credentials(reference, grant, rejected))
+        assert result.status_code == 422 and expected in result.json()["message"]
+        assert rejected not in result.text + caplog.text and grant not in result.text + caplog.text
+
+    # Rejections leave the authorization available for the corrected submission.
+    accepted = candidate[:minimum]
+    result = await client.post(COMPLETE, json=credentials(reference, grant, accepted))
+    assert result.status_code == 200 and not result.cookies
+    assert accepted not in result.text + caplog.text
+    with sessions() as db:
+        user = db.query(User).one()
+        assert user.status == "active" and user.password_hash.startswith("$argon2id$")
+        assert PasswordHasher().verify(user.password_hash, accepted)
+        assert not db.query(PendingRegistration).count() and not db.query(Session).count()
