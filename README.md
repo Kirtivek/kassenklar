@@ -2,9 +2,9 @@
 
 A full-stack personal expense tracker built with **React, TypeScript, FastAPI and SQLite**. Record a purchase, find it in transaction history and see how it changes spending by category, month and year.
 
-[Features](#features) · [Architecture](#architecture) · [Run locally](#run-locally) · [Testing](#testing) · [Registration API](docs/registration.md) · [Roadmap](#roadmap)
+[Features](#features) · [Architecture](#architecture) · [Run locally](#run-locally) · [Testing](#testing) · [Registration API](docs/registration.md) · [Login and sessions](docs/authentication.md) · [Roadmap](#roadmap)
 
-> **Development status** — The expense tracker currently uses a single shared ledger. Registration works through the backend API. Login, authenticated sessions and per-user expense authorization are planned. Keep the application on loopback and use synthetic data.
+> **Development status** — The expense tracker currently uses a single shared ledger. The backend supports registration, login and session management. The frontend has no login flow yet. Expense and analytics endpoints still lack per-user authorization. Keep the application on loopback and use synthetic data.
 
 ## Features
 
@@ -37,7 +37,9 @@ After [starting both services](#run-locally), add a fictional notebook purchase 
 flowchart LR
     UI[React and TypeScript] -->|Axios /api| Proxy[Vite development proxy]
     Proxy -->|Expense and analytics requests| API[FastAPI routers]
-    Swagger[Swagger UI] -->|Registration requests| API
+    Swagger[Swagger UI] -->|Registration and sessions| API
+    API --> Sessions[Session service]
+    Sessions --> ORM
     API --> ORM[SQLAlchemy]
     API --> Registration[Registration service]
     Registration --> ORM
@@ -52,7 +54,7 @@ flowchart LR
 | User interface | React 19, TypeScript, CSS, SVG icons, Recharts | [Frontend components](frontend/src/) |
 | API integration | Axios, Vite | [API client](frontend/src/api/client.ts), [proxy](frontend/vite.config.ts) |
 | HTTP API | Python 3.12, FastAPI, Pydantic, Uvicorn | [Application](app/main.py), [routers](app/routers/) |
-| Account registration | Argon2id, HMAC-SHA-256, email-validator, memory and SMTP providers | [Services](app/services/) |
+| Account registration and login | Argon2id, HMAC-SHA-256, email-validator, memory and SMTP providers | [Services](app/services/) |
 | Persistence | SQLite, SQLAlchemy, Alembic | [Models](app/models.py), [migration revisions](migrations/versions/) |
 | Validation | pytest, HTTPX, Oxlint, TypeScript, Vite, GitHub Actions | [Tests](tests/), [CI workflow](.github/workflows/ci.yml) |
 
@@ -60,7 +62,7 @@ flowchart LR
 
 An expense can reference a user through nullable `expenses.user_id`. Historical rows stay unassigned. The expense and analytics routers currently query the shared ledger. The presence of an ownership column alone does not provide access control.
 
-Users have a one-to-one profile. The schema also defines photo metadata, sessions, email challenges and password reset tokens. Pending registrations hold temporary authorizations and registration rate events track request limits. Account timestamps use UTC. Historical expense timestamps retain their existing representation.
+Users have a one-to-one profile. The schema also defines photo metadata, sessions, email challenges and password reset tokens. Pending registrations hold temporary authorizations and the registration rate-event table tracks distinct registration and login limits. Account timestamps use UTC. Historical expense timestamps retain their existing representation.
 
 | Alembic revision | Purpose |
 | --- | --- |
@@ -77,14 +79,26 @@ Users have a one-to-one profile. The schema also defines photo metadata, session
 
 Only keyed digests of codes and registration tokens are stored. See the [API contract and macOS Swagger walkthrough](docs/registration.md) for request fields, response codes, rate limits and the private test inbox.
 
+### Phase 4 login and sessions
+
+Verified customers can use the [session API](docs/authentication.md#api-contract) to sign in, check their identity, confirm their password again and sign out on one or all devices. The server stores keyed session digests and sends an opaque session identifier in an HttpOnly cookie. Session changes require an approved origin and a CSRF proof. Sessions expire after 30 minutes of inactivity or 12 hours in total.
+
+The [password policy](docs/authentication.md#password-policy) accepts 8–128 characters in development and 15–128 in production for new passwords. It rejects common and predictable choices. Existing credentials continue to work.
+
+The isolated macOS demo supports [private request history](docs/authentication.md#private-development-history) and [separate cookie names for ports 8001 and 8002](docs/authentication.md#demo-cookie-isolation). See the [Phase 4 validation results](docs/authentication.md#phase-4-validation) for the automated and manual checks.
+
+**Keep this build on loopback.** Login does not restrict access to the shared expense and analytics APIs. Frontend authentication and password recovery remain unimplemented.
+
 ## Run locally
 
 Use Git, Python 3.12 with SQLite 3.38 or newer, Node.js 24 and npm. The commands below use a macOS or Linux shell.
 
 ### 1. Install the backend
 
+`main` is the stable branch. These instructions use `develop`, which contains the latest published development milestones.
+
 ```sh
-git clone https://github.com/Kirtivek/kassenklar.git
+git clone --branch develop https://github.com/Kirtivek/kassenklar.git
 cd kassenklar
 python3.12 -m venv .venv
 source .venv/bin/activate
@@ -109,7 +123,9 @@ python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
 
 Check [API health](http://127.0.0.1:8000/health) or explore [Swagger UI](http://127.0.0.1:8000/docs). Starting FastAPI does not migrate tables. Alembic refuses the original project ledger `kassenklar.db` and aliases to it. Avoid running historical database scripts against personal data.
 
-For a reusable setup, see [.env.example](.env.example). Shell variables override the optional root `.env` file. Relative SQLite paths resolve from the project root. Registration needs a separate signing secret. The [standalone registration demo](docs/registration.md) generates one automatically and runs on port 8001 with its own database and private inbox.
+For a reusable setup, see [.env.example](.env.example). Shell variables override the optional root `.env` file. Relative SQLite paths resolve from the project root. Use independent OTP, session and CSRF keys for authentication. The [standalone demo](docs/authentication.md) generates all three automatically and uses a fresh database and private inbox.
+
+For the [Swagger authentication walkthrough](docs/authentication.md#isolated-swagger-walkthrough-on-macos), run `python registration_demo.py --port 8002` from the project root in a separate activated terminal. Open [the demo on 8002](http://127.0.0.1:8002/docs). The port 8000 setup above does not generate authentication keys.
 
 ### 3. Start the frontend
 
@@ -135,7 +151,7 @@ npm run lint
 npm run build
 ```
 
-- **Backend** tests use HTTPX in-process, synthetic data and isolated in-memory SQLite databases. The root pytest configuration blocks file-backed SQLite connections, generates a temporary key and selects the memory inbox. SMTP transport tests mock both network clients.
+- **Backend** tests use HTTPX in-process, synthetic data and isolated in-memory SQLite databases. The root pytest configuration blocks file-backed SQLite connections, generates temporary keys and selects the memory inbox. SMTP transport tests mock both network clients.
 - **Migrations** are tested through real Alembic upgrades, rollback guards, schema comparisons and preservation of historical expense fields.
 - **Frontend** checks run Oxlint, TypeScript project compilation and the Vite production build. Automated browser tests remain planned.
 - **Continuous integration** is configured for pushes and pull requests targeting `main` or `develop`, with manual runs available. The [workflow](.github/workflows/ci.yml) needs no database file, email credentials or production secrets.
@@ -153,8 +169,8 @@ git diff --cached --stat
 
 ## Roadmap
 
-- Add login, logout, session management and expense authorization for each account.
-- Integrate registration, verified profiles, profile photo storage and password recovery into the frontend.
+- Require authentication and enforce customer ownership across expense and analytics endpoints.
+- Integrate registration, login, logout, verified profiles, profile photo storage and password recovery into the frontend.
 - Improve international currency, date and number formatting, using the device time zone automatically.
 - Implement remaining preferences, themes, export, backup and notification controls.
 - Add browser regression tests and resolve known issues with expense updates, the dashboard date and the monthly trend interval.
